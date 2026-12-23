@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Catatan Pengeluaran</title>
+<meta name="claude:search" content="Aplikasi pencatat pengeluaran harian berbahasa Indonesia. Catat jumlah, kategori, dan keterangan, lalu lihat total hari ini. Tombol besar untuk HP, data tersimpan di browser.">
+<style>
+:root{color-scheme:light;--bg:#eef2f6;--card:#fff;--ink:#14213d;--muted:#56637a;--line:#cbd5e1;--blue:#1d4ed8;--onblue:#fff;--red:#b91c1c}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1626;--card:#19233a;--ink:#eef2fb;--muted:#a7b3c9;--line:#33415e;--blue:#8fb0ff;--onblue:#0f1626;--red:#fca5a5}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1626;--card:#19233a;--ink:#eef2fb;--muted:#a7b3c9;--line:#33415e;--blue:#8fb0ff;--onblue:#0f1626;--red:#fca5a5}
+*{box-sizing:border-box}
+:root{padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:480px;margin:auto;padding:20px 16px 40px}
+header{border-bottom:3px double var(--ink);padding-bottom:16px;margin-bottom:20px}
+h1{font-size:1rem;margin:0;color:var(--muted);font-weight:500}
+#total{font-size:clamp(2.4rem,12vw,3.4rem);font-weight:800;font-variant-numeric:tabular-nums;margin:6px 0 0;overflow-wrap:anywhere}
+label,legend{display:block;font-weight:600;margin:14px 0 6px;padding:0}
+input{width:100%;min-height:56px;padding:12px 14px;font:inherit;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:10px}
+#jumlah{font-size:1.6rem;font-weight:700}
+fieldset{border:0;margin:0;padding:0}
+.kat{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.kat label{margin:0}
+.kat input{position:absolute;opacity:0;width:1px;min-height:1px}
+.kat span{display:flex;align-items:center;justify-content:center;min-height:52px;background:var(--card);border:2px solid var(--line);border-radius:10px}
+.kat input:checked+span{border-color:var(--blue);background:var(--blue);color:var(--onblue)}
+.kat input:focus-visible+span,button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button{font:inherit;font-weight:700;cursor:pointer;border-radius:10px;min-height:48px;border:2px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px}
+.utama{width:100%;min-height:60px;margin-top:18px;font-size:1.2rem;background:var(--blue);border-color:var(--blue);color:var(--onblue)}
+#pesan{min-height:1.4em;margin:8px 0;color:var(--red)}
+h2{font-size:1.15rem;margin:20px 0 4px}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+li div{flex:1;min-width:0;overflow-wrap:anywhere}
+li small{display:block;color:var(--muted)}
+li b{font-variant-numeric:tabular-nums}
+li button{color:var(--red)}
+#batal{width:100%;margin-top:12px}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="tanggal">Pengeluaran hari ini</h1>
+    <p id="total" aria-live="polite">Rp0</p>
+  </header>
+
+  <form id="form" novalidate>
+    <label for="jumlah">Jumlah (Rp)</label>
+    <input id="jumlah" inputmode="numeric" autocomplete="off" placeholder="0">
+    <fieldset>
+      <legend>Kategori</legend>
+      <div class="kat" id="kategori"></div>
+    </fieldset>
+    <label for="ket">Keterangan (boleh kosong)</label>
+    <input id="ket" maxlength="80" placeholder="Contoh: nasi goreng">
+    <button class="utama">Simpan pengeluaran</button>
+    <p id="pesan" role="status"></p>
+  </form>
+
+  <h2>Catatan hari ini</h2>
+  <ul id="daftar"></ul>
+  <button id="batal" type="button" hidden>Kembalikan yang baru dihapus</button>
+</main>
+
+<script>
+const KUNCI = 'pengeluaran-harian';
+const $ = id => document.getElementById(id);
+const rupiah = n => 'Rp' + n.toLocaleString('id-ID');
+const hariIni = () => new Date().toLocaleDateString('en-CA');
+let data = [], terhapus = null;
+
+try {
+  const isi = JSON.parse(localStorage.getItem(KUNCI));
+  if (Array.isArray(isi)) data = isi;
+} catch (e) {}
+
+function simpan() {
+  try {
+    localStorage.setItem(KUNCI, JSON.stringify(data));
+    $('pesan').textContent = '';
+  } catch (e) {
+    $('pesan').textContent = 'Data belum tersimpan permanen. Buka file ini di browser seperti Chrome.';
+  }
+}
+
+['Makan', 'Transport', 'Belanja', 'Tagihan', 'Hiburan', 'Lainnya'].forEach((k, i) => {
+  $('kategori').insertAdjacentHTML('beforeend',
+    `<label><input type="radio" name="kat" value="${k}" ${i ? '' : 'checked'}><span>${k}</span></label>`);
+});
+
+function tampilkan() {
+  const list = data.filter(d => d.tanggal === hariIni());
+  $('tanggal').textContent = 'Pengeluaran hari ini, ' +
+    new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('total').textContent = rupiah(list.reduce((t, d) => t + d.jumlah, 0));
+  $('daftar').replaceChildren(...list.slice().reverse().map(d => {
+    const li = document.createElement('li');
+    const info = document.createElement('div');
+    const nama = document.createElement('span');
+    const kat = document.createElement('small');
+    const nilai = document.createElement('b');
+    const hapus = document.createElement('button');
+    nama.textContent = d.ket || d.kategori;
+    kat.textContent = d.kategori + ', ' + d.jam;
+    nilai.textContent = rupiah(d.jumlah);
+    hapus.textContent = 'Hapus';
+    hapus.onclick = () => {
+      terhapus = d;
+      data = data.filter(x => x.id !== d.id);
+      $('batal').hidden = false;
+      simpan(); tampilkan();
+    };
+    info.append(nama, kat);
+    li.append(info, nilai, hapus);
+    return li;
+  }));
+  if (!list.length) $('daftar').innerHTML = '<li>Belum ada catatan. Isi jumlah di atas, lalu tekan Simpan.</li>';
+}
+
+$('jumlah').oninput = e => {
+  const angka = e.target.value.replace(/\D/g, '').slice(0, 12);
+  e.target.value = angka ? Number(angka).toLocaleString('id-ID') : '';
+};
+
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const jumlah = Number($('jumlah').value.replace(/\D/g, ''));
+  if (!jumlah) {
+    $('pesan').textContent = 'Isi jumlah pengeluaran dulu.';
+    $('jumlah').focus();
+    return;
+  }
+  data.push({
+    id: Date.now(), tanggal: hariIni(), jumlah,
+    kategori: document.querySelector('[name=kat]:checked').value,
+    ket: $('ket').value.trim(),
+    jam: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+  });
+  $('jumlah').value = $('ket').value = '';
+  simpan(); tampilkan();
+};
+
+$('batal').onclick = () => {
+  data.push(terhapus);
+  data.sort((a, b) => a.id - b.id);
+  $('batal').hidden = true;
+  simpan(); tampilkan();
+};
+
+tampilkan();
+document.addEventListener('visibilitychange', tampilkan);
+setInterval(tampilkan, 60000);
+</script>
+</body>
+</html>
